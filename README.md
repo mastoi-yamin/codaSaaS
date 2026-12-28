@@ -63,7 +63,7 @@ with real attendance records; run without seeding (or delete demo orgs) in produ
 ## Production deployment
 
 - Deploy the React frontend from the `web/` directory to Vercel with `VITE_API_URL` set to the public HTTPS FastAPI URL.
-- Deploy FastAPI + PostgreSQL separately on a Docker-capable host; Vercel does not run this persistent backend.
+- Deploy the FastAPI backend from `backend/` to its own Vercel project, using Supabase PostgreSQL's transaction pooler for serverless connections.
 - Android APK: `cd mobile`, link your Expo project with `eas init`, set `EXPO_PUBLIC_API_URL`, then run `eas build --platform android --profile preview`.
 - Windows installer: set `web/.env.production` to the production API URL, then from `desktop/` run `npm install` and `npm run build:win`.
 - Full instructions and launch checklist: `docs/DEPLOYMENT.md`.
