@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from . import models as m
 from .config import (
     AUTO_CREATE_TABLES, CORS_ORIGINS, EXPOSE_RESET_TOKEN, MAX_UPLOAD_BYTES,
-    REFRESH_TOKEN_EXPIRE_DAYS, UPLOAD_DIR, ENVIRONMENT,
+    REFRESH_TOKEN_EXPIRE_DAYS, ENVIRONMENT,
 )
 from .database import Base, engine, get_db
 from .schemas import (
@@ -109,7 +109,7 @@ def health():
 @app.post("/api/v1/auth/login")
 def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
     key = f"login:{request.client.host if request.client else '?'}:{payload.organization_code.upper()}:{payload.email.lower()}"
-    if rate_limited(key, limit=10, window_seconds=300):
+    if rate_limited(db, key, limit=10, window_seconds=300):
         raise HTTPException(429, "Too many failed login attempts. Please try again later.")
     org = db.scalar(select(m.Organization).where(
         func.upper(m.Organization.code) == payload.organization_code.strip().upper()))
@@ -119,11 +119,12 @@ def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
             m.User.organization_id == org.id,
             func.lower(m.User.email) == payload.email.strip().lower()))
     if not org or not user or not verify_password(payload.password, user.password_hash):
-        record_attempt(key)
+        if record_attempt(db, key, limit=10, window_seconds=300):
+            raise HTTPException(429, "Too many failed login attempts. Please try again later.")
         raise HTTPException(401, "Invalid organization code, email or password.")
     if not user.is_active or not org.is_active:
         raise HTTPException(403, "Account is inactive.")
-    clear_attempts(key)
+    clear_attempts(db, key)
     result = issue_tokens(db, user)
     db.commit()
     return result
@@ -172,9 +173,10 @@ def change_password(payload: ChangePasswordIn, user: m.User = Depends(get_curren
 @app.post("/api/v1/auth/password-reset/request")
 def reset_request(payload: ResetRequestIn, request: Request, db: Session = Depends(get_db)):
     key = f"reset:{request.client.host if request.client else '?'}:{payload.email.lower()}"
-    if rate_limited(key, limit=10, window_seconds=3600):
+    if rate_limited(db, key, limit=10, window_seconds=3600):
         raise HTTPException(429, "Too many password reset requests. Please try again later.")
-    record_attempt(key)
+    if record_attempt(db, key, limit=10, window_seconds=3600):
+        raise HTTPException(429, "Too many password reset requests. Please try again later.")
     result = {"detail": "If an account exists for that organization and email, a password reset token has been issued."}
     org = db.scalar(select(m.Organization).where(
         func.upper(m.Organization.code) == payload.organization_code.strip().upper()))
@@ -1083,6 +1085,7 @@ async def apply_leave(request: Request, teacher: m.User = Depends(require_teache
         raise HTTPException(422, "end_date cannot be before start_date.")
 
     document_filename = document_path = None
+    document_data = None
     if document is not None:
         filename = document.filename or ""
         ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
@@ -1090,19 +1093,20 @@ async def apply_leave(request: Request, teacher: m.User = Depends(require_teache
             raise HTTPException(422, "Document must be a PDF, PNG or JPG file.")
         content = await document.read()
         if len(content) > MAX_UPLOAD_BYTES:
-            raise HTTPException(422, "Document must be 5MB or smaller.")
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+            raise HTTPException(422, "Document must be 4MB or smaller.")
+        # Vercel's function filesystem is ephemeral. Store small leave documents
+        # in PostgreSQL so they survive cold starts and redeployments.
         safe_name = f"leave-{teacher.organization_id}-{teacher.id}-{uuid.uuid4().hex}.{ext}"
-        (UPLOAD_DIR / safe_name).write_bytes(content)
         document_filename = safe_name
-        document_path = str(UPLOAD_DIR / safe_name)
+        document_data = content
 
     branch = teacher_branch(db, teacher)
     leave = m.LeaveApplication(
         organization_id=teacher.organization_id, teacher_id=teacher.id,
         branch_id=branch.id if branch else None, leave_type=leave_type,
         start_date=start, end_date=end, reason=reason,
-        document_filename=document_filename, document_path=document_path)
+        document_filename=document_filename, document_path=document_path,
+        document_data=document_data)
     db.add(leave)
     db.flush()
     # Notify the super admin in-app.
