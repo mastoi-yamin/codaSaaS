@@ -2,43 +2,66 @@ import base64
 import io
 import logging
 import math
-import time
-from collections import defaultdict, deque
 from datetime import date, datetime, time as dtime, timedelta
 
 import qrcode
-from sqlalchemy import func, select
+from sqlalchemy import case, delete, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from .config import FIREBASE_CREDENTIALS_PATH
 from .models import (
     AttendanceSession, AuditLog, Branch, DeviceRegistration, Holiday,
-    LeaveApplication, Notification, QRCode, TeacherProfile, User, utcnow,
+    LeaveApplication, Notification, QRCode, RateLimitAttempt, TeacherProfile, User, utcnow,
 )
 from .security import decrypt_token, encrypt_token, new_opaque_token, sha256_hex
 
 logger = logging.getLogger("school_attendance")
 
 # ---------------------------------------------------------------- rate limit
-# Simple in-memory limiter (per-process). For multi-instance production put a
-# shared limiter (Redis / reverse proxy) in front; documented in README.
-_attempts: dict[str, deque] = defaultdict(deque)
+# Counters live in PostgreSQL so separate Vercel function instances share limits.
+def rate_limited(db: Session, key: str, limit: int, window_seconds: int) -> bool:
+    db_key = sha256_hex(key)
+    row = db.get(RateLimitAttempt, db_key)
+    if row is None:
+        return False
+    cutoff = utcnow() - timedelta(seconds=window_seconds)
+    return row.window_started_at >= cutoff and row.attempts >= limit
 
 
-def rate_limited(key: str, limit: int, window_seconds: int) -> bool:
-    now = time.monotonic()
-    q = _attempts[key]
-    while q and q[0] < now - window_seconds:
-        q.popleft()
-    return len(q) >= limit
+def record_attempt(db: Session, key: str, limit: int, window_seconds: int) -> bool:
+    """Atomically count an attempt; return True once the caller is over limit."""
+    now = utcnow()
+    cutoff = now - timedelta(seconds=window_seconds)
+    db_key = sha256_hex(key)
+    dialect = db.get_bind().dialect.name
+    insert_fn = pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
+    if insert_fn is None:
+        raise RuntimeError(f"Persistent rate limiting is unsupported for database dialect: {dialect}")
+    statement = insert_fn(RateLimitAttempt).values(
+        key=db_key, attempts=1, window_started_at=now,
+    ).on_conflict_do_update(
+        index_elements=[RateLimitAttempt.key],
+        set_={
+            "attempts": case(
+                (RateLimitAttempt.window_started_at < cutoff, 1),
+                else_=RateLimitAttempt.attempts + 1,
+            ),
+            "window_started_at": case(
+                (RateLimitAttempt.window_started_at < cutoff, now),
+                else_=RateLimitAttempt.window_started_at,
+            ),
+        },
+    ).returning(RateLimitAttempt.attempts)
+    attempts = db.execute(statement).scalar_one()
+    db.commit()
+    return attempts > limit
 
 
-def record_attempt(key: str) -> None:
-    _attempts[key].append(time.monotonic())
-
-
-def clear_attempts(key: str) -> None:
-    _attempts.pop(key, None)
+def clear_attempts(db: Session, key: str) -> None:
+    db.execute(delete(RateLimitAttempt).where(RateLimitAttempt.key == sha256_hex(key)))
+    db.commit()
 
 
 # ------------------------------------------------------------------- helpers
