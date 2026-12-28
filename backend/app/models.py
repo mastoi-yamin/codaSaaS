@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
-    JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String,
+    JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String,
     Text, UniqueConstraint, text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -197,6 +197,7 @@ class LeaveApplication(Base):
     admin_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     document_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
     document_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
@@ -272,3 +273,11 @@ class PasswordResetToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class RateLimitAttempt(Base):
+    """Shared rate-limit counters, persisted so serverless instances agree."""
+    __tablename__ = "rate_limit_attempts"
+    key: Mapped[str] = mapped_column(String(512), primary_key=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_started_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
