@@ -17,16 +17,14 @@ use the backend Dockerfile for this project. Set these Production environment va
 in the Vercel backend project (never commit actual values):
 
 - `ENVIRONMENT=production`
-- `DATABASE_URL` — Supabase shared transaction-pooler URL, using port `6543`, the
-  project-specific pooler username, and `sslmode=require`
+- `DATABASE_URL` — Supabase shared transaction-pooler URL copied from Supabase Connect → Transaction Pooler. Use the backend role username `codasaas_api.<PROJECT-REF>`, port `6543`, and `sslmode=require`. Do not guess the pooler host; copy the exact host from Connect.
 - `JWT_SECRET` — random secret, at least 32 characters
 - `QR_ENCRYPTION_KEY` — stable random secret, at least 32 characters; do not rotate casually
 - `AUTO_CREATE_TABLES=false`
 - `EXPOSE_RESET_TOKEN=false`
 - `CORS_ORIGINS=https://YOUR-FRONTEND-DOMAIN.vercel.app`
 
-Run the Alembic migrations against the Supabase database before enabling production
-traffic. The API health endpoint is `/health`; versioned health is `/api/v1/health`.
+The production database migrations are managed by Supabase. Keep the runtime `codasaas_api` role separate from the database owner; it is granted only application CRUD access and RLS policies. Set a strong password for this role in Supabase Database → Roles and store its connection string only as the encrypted `DATABASE_URL` Production variable in Vercel. Run the Alembic migrations with an owner/migration connection, not the runtime role, before enabling production traffic. The API health endpoint is `/health`; versioned health is `/api/v1/health`.
 Production API docs are disabled; local development keeps `/docs`. Do not run
 `python -m app.seed` in production.
 
