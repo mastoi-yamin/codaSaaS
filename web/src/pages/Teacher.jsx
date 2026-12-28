@@ -283,7 +283,7 @@ export function TeacherLeave() {
             </Field>
             <Field label="Start date" required><input type="date" value={form.start_date} onChange={set('start_date')} required /></Field>
             <Field label="End date" required><input type="date" value={form.end_date} min={form.start_date} onChange={set('end_date')} required /></Field>
-            <Field label="Supporting document (optional)" hint="PDF, PNG or JPG, up to 5 MB">
+            <Field label="Supporting document (optional)" hint="PDF, PNG or JPG, up to 4 MB">
               <input type="file" accept=".pdf,.png,.jpg,.jpeg" onChange={e => setFile(e.target.files?.[0] || null)} />
             </Field>
           </div>
