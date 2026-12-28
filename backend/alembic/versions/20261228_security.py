@@ -47,6 +47,14 @@ def upgrade() -> None:
     op.execute("GRANT USAGE ON SCHEMA public TO codasaas_api")
     op.execute("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated")
     op.execute("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated")
+    op.execute(
+        "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public "
+        "REVOKE ALL ON TABLES FROM PUBLIC, anon, authenticated"
+    )
+    op.execute(
+        "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public "
+        "REVOKE ALL ON SEQUENCES FROM PUBLIC, anon, authenticated"
+    )
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO codasaas_api")
     op.execute("GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO codasaas_api")
     op.execute(
