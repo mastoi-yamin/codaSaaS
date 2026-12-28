@@ -48,11 +48,6 @@ app = FastAPI(
     redoc_url=None if ENVIRONMENT == "production" else "/redoc",
     openapi_url=None if ENVIRONMENT == "production" else "/openapi.json",
 )
-app.add_middleware(
-    CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True,
-    allow_methods=["*"], allow_headers=["*"],
-)
-
 if AUTO_CREATE_TABLES:
     Base.metadata.create_all(bind=engine)
 
@@ -1442,3 +1437,14 @@ def list_audit_logs(action: str | None = None, limit: int = 100,
              "entity_id": a.entity_id, "user_id": a.user_id,
              "user_name": user_name(db, a.user_id), "details": a.details or {},
              "created_at": iso(a.created_at)} for a in rows]
+
+
+# Wrap FastAPI externally so CORS headers are present even on unhandled 500 errors.
+# This prevents browser CORS errors from hiding backend exceptions.
+app = CORSMiddleware(
+    app=app,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
