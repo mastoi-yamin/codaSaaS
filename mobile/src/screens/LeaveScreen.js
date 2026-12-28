@@ -151,7 +151,7 @@ export default function LeaveScreen() {
           multiline
         />
         <Button
-          label={document ? `Document: ${document.name}` : 'Attach document (optional, PDF/PNG/JPG, max 5 MB)'}
+          label={document ? `Document: ${document.name}` : 'Attach document (optional, PDF/PNG/JPG, max 4 MB)'}
           variant="secondary"
           onPress={pickDocument}
         />
