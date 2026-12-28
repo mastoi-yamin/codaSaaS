@@ -1,0 +1,32 @@
+{
+  "name": "codasaas-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CodaSaaS desktop client",
+  "main": "main.cjs",
+  "scripts": {
+    "build:web": "npm --prefix ../web ci && npm --prefix ../web run build",
+    "build:win": "npm run build:web && electron-builder --win nsis",
+    "build:dir": "npm run build:web && electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^34.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.codasaas.desktop",
+    "productName": "CodaSaaS",
+    "directories": { "output": "release" },
+    "files": ["main.cjs", "package.json"],
+    "extraResources": [
+      { "from": "../web/dist", "to": "web" }
+    ],
+    "win": { "target": ["nsis"] },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}
