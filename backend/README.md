@@ -75,9 +75,7 @@ review + notifications, correction audit, dashboard, PDF/XLSX export, and seed.
   `attendance_events`); scanned >15 min in the future or >7 days old →
   `verification_required`; QR revoked after the scan → `verification_required`,
   scanned after revocation → `rejected`.
-- **Rate limiting:** simple in-memory limiter (per process): 10 failed logins /
-  5 min per IP+org+email, 10 password-reset requests / hour per IP+email.
-  For multi-instance production, put a shared limiter (Redis/proxy) in front.
+- **Rate limiting:** PostgreSQL-backed counters shared across serverless instances: 10 failed logins / 5 min per IP+org+email, 10 password-reset requests / hour per IP+email. Keys are hashed before storage.
 - **Password reset:** token is hashed + expiring (1h). No email service is
   configured by default, so in production you must wire an email provider where
   the token is issued (`app/main.py`, `reset_request`). The token is included
@@ -86,8 +84,7 @@ review + notifications, correction audit, dashboard, PDF/XLSX export, and seed.
   `FIREBASE_CREDENTIALS_PATH` points to a service-account JSON and the user has
   a registered device token. Otherwise in-app notifications only, logged
   clearly — push success is never faked.
-- **Leave documents:** pdf/png/jpg/jpeg ≤ 5MB, stored under `UPLOAD_DIR`
-  (default `backend/uploads/`) with generated safe filenames.
+- **Leave documents:** PDF/PNG/JPG/JPEG attachments up to 4 MB are stored as PostgreSQL bytea data, so Vercel function restarts do not lose them.
 - **CORS:** `CORS_ORIGINS` env, default `*` (dev). Restrict in production.
 - Extra convenience endpoints beyond the contract: `GET /attendance/{id}`
   (admin or owning teacher) and `GET /attendance/me/calendar?month=YYYY-MM`.
