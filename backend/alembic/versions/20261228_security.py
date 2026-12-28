@@ -36,8 +36,13 @@ TABLES = (
 
 
 def upgrade() -> None:
-    # The codasaas_api role is provisioned separately with LOGIN disabled
-    # until its secret is entered into the production environment securely.
+    # Keep the application role separate from Supabase's browser-facing roles.
+    op.execute(
+        "DO $ BEGIN IF NOT EXISTS "
+        "(SELECT 1 FROM pg_roles WHERE rolname = 'codasaas_api') THEN "
+        "CREATE ROLE codasaas_api NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE "
+        "NOINHERIT NOREPLICATION; END IF; END $;"
+    )
     op.execute("REVOKE ALL ON SCHEMA public FROM PUBLIC, anon, authenticated")
     op.execute("GRANT USAGE ON SCHEMA public TO codasaas_api")
     op.execute("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated")
