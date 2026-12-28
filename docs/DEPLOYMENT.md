@@ -1,33 +1,43 @@
 # CodaSaaS production deployment, Android APK & Windows EXE
 
-CodaSaaS is a three-part system: React/Vite web client, FastAPI API + PostgreSQL, and
-Expo Android client. **Vercel hosts the web client; it does not host this long-running
-FastAPI service or its persistent uploads/database.** Deploy the API and PostgreSQL to a
-Docker-capable host, then point Vercel and the mobile app at that HTTPS API.
+CodaSaaS uses React/Vite, FastAPI, Supabase PostgreSQL, and Expo. The web client and API
+can run as separate Vercel projects; Supabase provides the persistent database.
 
-## 1. Deploy the API + database first
+## 1. Deploy the API on Vercel
 
-Use a Docker-capable VPS/PaaS and managed PostgreSQL (or PostgreSQL on the VPS). Deploy
-the `backend/` directory using its Dockerfile. Configure these environment variables on
-the API host (never commit actual values):
+Create a separate Vercel project linked to this repository with:
+
+- Root Directory: `backend`
+- Framework preset: FastAPI
+- Build Command and Output Directory: leave at platform defaults
+- Function region: `dub1` (near the Supabase `eu-west-1` database region)
+
+Vercel detects the FastAPI app at `app/main.py` and runs it as a Python Function. Do not
+use the backend Dockerfile for this project. Set these Production environment variables
+in the Vercel backend project (never commit actual values):
 
 - `ENVIRONMENT=production`
-- `DATABASE_URL=postgresql+psycopg2://...`
+- `DATABASE_URL` — Supabase shared transaction-pooler URL, using port `6543`, the
+  project-specific pooler username, and `sslmode=require`
 - `JWT_SECRET` — random secret, at least 32 characters
 - `QR_ENCRYPTION_KEY` — stable random secret, at least 32 characters; do not rotate casually
 - `AUTO_CREATE_TABLES=false`
 - `EXPOSE_RESET_TOKEN=false`
-- `CORS_ORIGINS=https://YOUR-VERCEL-DOMAIN.vercel.app,https://YOUR-CUSTOM-DOMAIN`
-- `UPLOAD_DIR=/app/uploads` (mount persistent storage for uploads)
+- `CORS_ORIGINS=https://YOUR-FRONTEND-DOMAIN.vercel.app`
 
-The Dockerfile applies Alembic migrations before starting Uvicorn. Confirm the service
-health endpoint responds at `https://YOUR_API_DOMAIN/health`. Production API docs are
-disabled; local development keeps `/docs`. Do not run `python -m app.seed` in production.
+Run the Alembic migrations against the Supabase database before enabling production
+traffic. The API health endpoint is `/health`; versioned health is `/api/v1/health`.
+Production API docs are disabled; local development keeps `/docs`. Do not run
+`python -m app.seed` in production.
 
-**Before public launch:** configure a shared rate limiter (the current limiter is in-memory),
-transactional email for password reset (not implemented by default), persistent backups for
-PostgreSQL and uploads, monitoring, and a restore test. Configure Firebase only if push
-notifications are required.
+The API uses one SQLAlchemy connection per warm function instance, stores leave
+attachments in PostgreSQL (4 MB maximum, to avoid Vercel's default 4.5 MB request limit),
+and persists rate-limit counters in PostgreSQL. The serverless filesystem is not used
+for application data.
+
+**Before public launch:** configure transactional email for password reset (not included
+by default), PostgreSQL backups, monitoring, and a restore test. Configure Firebase only
+if push notifications are required.
 
 ## 2. Deploy the web app to Vercel
 
